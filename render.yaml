@@ -1,0 +1,10 @@
+# Exported from Render on 2026-12-28T20:42:39Z
+version: "1"
+services:
+- type: keyvalue
+  name: ai-search-redis
+  plan: free
+  region: oregon
+  maxmemoryPolicy: noeviction
+  persistenceMode: "off"
+  ipAllowList: []
