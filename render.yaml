@@ -1,10 +1,29 @@
-# Exported from Render on 2026-12-28T20:42:39Z
+
+# Exported from Render - Complete Blueprint
 version: "1"
 services:
-- type: keyvalue
-  name: ai-search-redis
-  plan: free
-  region: oregon
-  maxmemoryPolicy: noeviction
-  persistenceMode: "off"
-  ipAllowList: []
+  # 1. The FastAPI Backend (Your AI Search Engine)
+  - type: web
+    name: ai-search-engine
+    plan: free
+    region: oregon
+    runtime: python
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "uvicorn main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false  # You will paste this manually in the Render dashboard
+      - key: TAVILY_API_KEY
+        sync: false  # You will paste this manually in the Render dashboard
+      - key: REDIS_URL
+        sync: false  # Will be auto-filled after Redis deploys
+    autoDeploy: true
+
+  # 2. The Redis Database
+  - type: keyvalue
+    name: ai-search-redis
+    plan: free
+    region: oregon
+    maxmemoryPolicy: noeviction
+    persistenceMode: "off"
+    ipAllowList: []
