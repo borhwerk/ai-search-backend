@@ -174,31 +174,43 @@ Rules:
 async def search_endpoint(request: SearchRequest):
     """
     Main search endpoint. 
-    1. Checks Redis cache.
+    1. Checks Redis cache (safely).
     2. Fetches web results.
     3. Streams LLM synthesis.
     """
     query = request.query.strip()
-    
-    # 1. Generate Cache Key
     cache_key = f"search_v1:{hashlib.md5(query.encode()).hexdigest()}"
     
-    # 2. Check Cache (Optional: Cache the final assembled text to stream back instantly)
-    # For this implementation, we cache the *search results* to save Tavily API costs.
-    cached_sources_json = await redis_client.get(f"{cache_key}:sources")
+    sources = None
     
-    if cached_sources_json:
-        logger.info(f"Cache HIT for sources: {query}")
-        sources = [SourceDocument(**s) for s in json.loads(cached_sources_json)]
-    else:
-        logger.info(f"Cache MISS. Fetching web for: {query}")
-        sources = await get_web_context(query)
-        # Cache sources for 1 hour
-        await redis_client.setex(
-            f"{cache_key}:sources", 
-            3600, 
-            json.dumps([s.model_dump() for s in sources])
-        )
+    # 1. Safely check cache (won't crash if Redis is disconnected)
+    try:
+        cached_sources_json = await redis_client.get(f"{cache_key}:sources")
+        if cached_sources_json:
+            logger.info(f"Cache HIT for sources: {query}")
+            sources = [SourceDocument(**s) for s in json.loads(cached_sources_json)]
+    except Exception as e:
+        logger.warning(f"Redis cache read failed: {e}. Falling back to live search.")
+
+    # 2. Fetch live if cache missed or failed
+    if not sources:
+        logger.info(f"Cache MISS or Redis failed. Fetching live web for: {query}")
+        try:
+            sources = await get_web_context(query)
+            # Safely try to cache the new results
+            try:
+                await redis_client.setex(
+                    f"{cache_key}:sources", 
+                    3600, 
+                    json.dumps([s.model_dump() for s in sources])
+                )
+            except Exception as e:
+                logger.warning(f"Redis cache write failed: {e}. Continuing anyway.")
+        except HTTPException as e:
+            raise e
+        except Exception as e:
+            logger.error(f"Unexpected search error: {e}")
+            raise HTTPException(status_code=500, detail="Failed to process search.")
 
     if not sources:
         raise HTTPException(status_code=404, detail="No relevant web results found.")
@@ -212,14 +224,6 @@ async def search_endpoint(request: SearchRequest):
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no", # Crucial for Nginx to not buffer SSE
+            "X-Accel-Buffering": "no",
         }
     )
-
-@app.get("/health")
-async def health_check():
-    try:
-        await redis_client.ping()
-        return {"status": "healthy", "redis": "connected"}
-    except Exception:
-        return {"status": "degraded", "redis": "disconnected"}
