@@ -68,7 +68,7 @@ app = FastAPI(title="AI Search Engine API", lifespan=lifespan)
 # CORS for Frontend (Next.js)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "https://webspecialist.ro", "http://webspecialist.ro"], # Add your frontend URL
+    allow_origins=["https://webspecialist.ro", "http://webspecialist.ro", "https://ai-search-engine-vm6r.onrender.com"], # Add your frontend URL
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
